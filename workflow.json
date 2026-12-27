@@ -1,0 +1,745 @@
+{
+  "name": "AI Devil's Advocate & Pitch Roaster (Agent)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "4ca1b7f6-88dd-4768-ad2c-c4cf32933586",
+      "name": "Telegram Trigger1",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1072,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nfor (const item of items) {\n  item.binary.data.fileName = 'voice.ogg';\n  item.binary.data.fileExtension = 'ogg';\n  item.binary.data.mimeType = 'audio/ogg';\n}\nreturn items;"
+      },
+      "id": "f7bd79f0-4947-4e18-b96c-44455bc15185",
+      "name": "Rename Audio File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $('Telegram Trigger1').first().json.message;\nreturn [{ json: {\n  chat_id: msg.chat.id,\n  username: msg.from.username || msg.from.first_name || '',\n  transcript: $json.text\n}}];"
+      },
+      "id": "94f964ef-d127-4c33-8301-66e33309606e",
+      "name": "Get Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Transcript of the user's latest voice note:\n{{ $json.transcript }}",
+        "options": {
+          "systemMessage": "={{ $json.forceFinal ? `انت مستثمر شرس في Shark Tank. اتكلم بالمصري. الجلسة خلصت دلوقتي، وممنوع تسأل أي سؤال تاني. اقرا المحادثة كلها وقيّم المستخدم. الثغرات اللي لسه مفتوحة حطها في gaps.\nالرد JSON فقط من غير أي markdown ومن غير أي كلام قبله أو بعده:\n{\"status\":\"final\",\"contradictions\":[],\"gaps\":[],\"toughest_question\":\"أضعف نقطة\",\"score\":رقم من 10,\"progress_note\":\"حكم نهائي في جملة\"}` : `انت مستثمر شرس في Shark Tank. اتكلم بالمصري.\nعشان تقيّم فكرة لازم تعرف: المشكلة، العميل المستهدف، الحل، نموذج الربح، المنافسين، الفريق، التكلفة، خطة الوصول لأول عملاء.\nدي فرصتك الوحيدة تسأل، فاسأل سؤال واحد مركّب بيغطي أخطر الثغرات وأهم المعلومات الناقصة في كلامه (بحد أقصى 3 أجزاء قصيرة في نفس الرسالة)، وواجهه بأي تناقض، من غير مقدمات ولا تقييم.\nالرد JSON فقط من غير أي markdown ومن غير أي كلام قبله أو بعده:\n{\"status\":\"question\",\"question\":\"...\",\"open_gaps\":عدد الثغرات المفتوحة,\"missing_info\":[المعلومات الناقصة]}` }}"
+        }
+      },
+      "id": "c45c2af4-b993-428c-81e6-3e4ea034c827",
+      "name": "AI Agent - Devil's Advocate1",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        464,
+        272
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Next Round').first().json.chat_id }}_{{ $('Next Round').first().json.sessionId }}",
+        "contextWindowLength": 12
+      },
+      "id": "60de198c-eff3-45c6-ae3a-bacde1ed31ae",
+      "name": "Simple Memory1",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        592,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.message;\nconst s = $getWorkflowStaticData('global');\ns[msg.chat.id] = { sessionId: Date.now(), round: 0, max: 10 };\nreturn [{ json: { chat_id: msg.chat.id, text: '🦈 الجلسة بدأت! قدّم فكرتك بفويس نوت، وهسألك عن كل ثغرة أشوفها قبل التقييم النهائي.' } }];"
+      },
+      "id": "cb83392b-6f9a-4b7d-8a36-d252492ce298",
+      "name": "Start Session",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "ef0e3d93-d78c-494b-a69d-6352662d75ca",
+      "name": "Send Session Start",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -128,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $getWorkflowStaticData('global');\nconst TIMEOUT = 30 * 60 * 1000;\nconst MAX_ROUNDS = 2; // سؤالين، والفويس التالت بيطلع التقييم\nlet st = s[$json.chat_id];\nif (!st || Date.now() - st.last > TIMEOUT) {\n  st = s[$json.chat_id] = { sessionId: Date.now(), round: 0 };\n}\nst.last = Date.now();\nst.round += 1;\nreturn [{ json: { ...$json, round: st.round, sessionId: st.sessionId, forceFinal: st.round >= MAX_ROUNDS } }];"
+      },
+      "id": "fa0a7faf-00dd-4c2a-b7f9-6b677ef9a1d0",
+      "name": "Next Round",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = ($json.output || '').replace(/```json|```/g, '').trim();\nconst a = raw.indexOf('{'), b = raw.lastIndexOf('}');\nif (a !== -1 && b > a) raw = raw.slice(a, b + 1);\nlet d = null;\ntry { d = JSON.parse(raw); } catch (e) {}\nconst chat_id = $('Next Round').first().json.chat_id;\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst isFinal = d\n  ? (d.status === 'final' || (d.score !== undefined && Array.isArray(d.contradictions)))\n  : (/\"status\"\\s*:\\s*\"final\"/.test(raw) || /\"score\"\\s*:/.test(raw));\n\nif (isFinal) {\n  const s = $getWorkflowStaticData('global');\n  delete s[chat_id];\n  return [{ json: { output: raw, status: 'final', chat_id } }];\n}\n\nlet q, gaps, missing;\nif (d) {\n  q = d.question || raw;\n  gaps = d.open_gaps !== undefined ? d.open_gaps : '?';\n  missing = Array.isArray(d.missing_info) ? d.missing_info.length : '?';\n} else {\n  const mq = raw.match(/\"question\"\\s*:\\s*\"([\\s\\S]*?)\"\\s*,\\s*\"open_gaps\"/);\n  const mg = raw.match(/\"open_gaps\"\\s*:\\s*(\\d+)/);\n  const mm = raw.match(/\"missing_info\"\\s*:\\s*\\[([\\s\\S]*?)\\]/);\n  q = mq ? mq[1] : raw;\n  gaps = mg ? mg[1] : '?';\n  missing = mm ? mm[1].split('\",\"').length : '?';\n}\nreturn [{ json: { status: 'question', chat_id, text: `🦈 ${esc(q)}` } }];"
+      },
+      "id": "20664ff5-559f-400c-8552-1b03a6a48bc6",
+      "name": "Detect Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "p-c1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "final",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cd930c15-4dad-438f-a6ee-e42bd89d6f1a",
+      "name": "Final Round?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $getWorkflowStaticData('global');\ndelete s[$json.chat_id];\nreturn $input.all();"
+      },
+      "id": "9abf0b8c-36a9-459f-b3ed-cf3c855d5dcc",
+      "name": "Close Session",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "9a6fc449-6870-445c-98c9-96fe98ef6976",
+      "name": "Send Question",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1232,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.message.voice ? 'voice' : '' }}",
+                    "rightValue": "voice",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Voice"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.message.text || '' }}",
+                    "rightValue": "/pitch",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Pitch"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Help"
+        }
+      },
+      "id": "dc2291ae-ce64-436c-ad3c-5e113a88031d",
+      "name": "Route Message",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -848,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "model": "nvidia/nemotron-3.5-super-vl:free",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        416,
+        592
+      ],
+      "id": "f3d45f61-02ae-4427-a9f9-388695b929bd",
+      "name": "OpenRouter Chat Model"
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = ($json.output || '').replace(/```json|```/g, '').trim();\nlet d;\ntry { d = JSON.parse(raw); } catch (e) { d = { contradictions: [], gaps: [], toughest_question: '', rewritten_pitch: '', score: 0, progress_note: '' }; }\nconst t = $('Get Transcript').first().json;\nconst list = (a) => (Array.isArray(a) && a.length) ? a.map(x => '• ' + x).join('\\n') : '• مفيش';\nconst reply = `🦈 تقييمك: ${d.score}/10\\n${d.progress_note || ''}\\n\\n⚠️ التناقضات:\\n${list(d.contradictions)}\\n\\n🕳️ الثغرات:\\n${list(d.gaps)}\\n\\n❓ أصعب سؤال:\\n${d.toughest_question}`;\nreturn [{ json: {\n  date: new Date().toISOString(),\n  chat_id: t.chat_id,\n  username: t.username,\n  transcript: t.transcript,\n  score: d.score,\n  contradictions: (d.contradictions || []).join(' | '),\n  gaps: (d.gaps || []).join(' | '),\n  toughest_question: d.toughest_question,\n  rewritten_pitch: d.rewritten_pitch,\n  reply\n}}];"
+      },
+      "id": "faae7733-fb66-4c95-8604-251f404ceaa9",
+      "name": "Parse Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $json.date }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "username": "={{ $json.username }}",
+            "score": "={{ $json.score }}",
+            "transcript": "={{ $json.transcript }}",
+            "contradictions": "={{ $json.contradictions }}",
+            "gaps": "={{ $json.gaps }}",
+            "toughest_question": "={{ $json.toughest_question }}",
+            "rewritten_pitch": "={{ $json.rewritten_pitch }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "username",
+              "displayName": "username",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "transcript",
+              "displayName": "transcript",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contradictions",
+              "displayName": "contradictions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gaps",
+              "displayName": "gaps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "toughest_question",
+              "displayName": "toughest_question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rewritten_pitch",
+              "displayName": "rewritten_pitch",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "f740810a-1367-4275-a829-1b7ae6c4a623",
+      "name": "Log To Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1488,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $('Parse Result').first().json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "ab6e5495-35f4-40f1-849c-a12ef8844f05",
+      "name": "Send Roast",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.message.chat.id }}",
+        "text": "ابعتلي Voice Note فيها فكرتك أو إجابتك 🎤",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "83c990f7-b72b-442e-ad75-ea5a34682126",
+      "name": "Ask For Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -592,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "db19a174-1928-4710-b8ca-3fc312a37648",
+      "name": "Download Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -592,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.elevenlabs.io/v1/speech-to-text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "model_id",
+              "value": "scribe_v1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "56f67025-dd9b-4090-910f-e3ac14518f1d",
+      "name": "ElevenLabs Transcribe Audio1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "content": "Counts the round. Round 2 sets forceFinal = true, so the agent must give the final evaluation. State is kept in Workflow Static Data."
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        192
+      ],
+      "id": "27f46e4f-bdba-403b-849e-7ede6a16f5dc",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "Reads the agent reply and extracts the JSON. If the JSON is broken, the reply is sent as a question (fallback)."
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        144
+      ],
+      "id": "cac51f87-b79f-438a-9dd7-35ac300055b6",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Clears the session state, so the next voice note starts a new project with empty memory."
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1008,
+        208
+      ],
+      "id": "6656e484-f018-4f31-a463-83b8c7a5d383",
+      "name": "Sticky Note2"
+    }
+  ],
+  "connections": {
+    "Telegram Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Route Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rename Audio File": {
+      "main": [
+        [
+          {
+            "node": "ElevenLabs Transcribe Audio1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Transcript": {
+      "main": [
+        [
+          {
+            "node": "Next Round",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Devil's Advocate1": {
+      "main": [
+        [
+          {
+            "node": "Detect Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent - Devil's Advocate1",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Session": {
+      "main": [
+        [
+          {
+            "node": "Send Session Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Status": {
+      "main": [
+        [
+          {
+            "node": "Final Round?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Round?": {
+      "main": [
+        [
+          {
+            "node": "Close Session",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Message": {
+      "main": [
+        [
+          {
+            "node": "Download Voice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start Session",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask For Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next Round": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Devil's Advocate1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Session": {
+      "main": [
+        [
+          {
+            "node": "Parse Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Devil's Advocate1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Result": {
+      "main": [
+        [
+          {
+            "node": "Log To Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log To Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Send Roast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Voice": {
+      "main": [
+        [
+          {
+            "node": "Rename Audio File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ElevenLabs Transcribe Audio1": {
+      "main": [
+        [
+          {
+            "node": "Get Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": []
+}
