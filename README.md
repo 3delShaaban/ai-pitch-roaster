@@ -22,4 +22,7 @@ n8n · OpenRouter · ElevenLabs Speech-to-Text · Telegram Bot API · Google She
 
 Full details and test cases: [documentation](docs/documentation.pdf).
 
+▶️ [Watch the demo](https://drive.google.com/file/d/1yLqGkvj6GbVBEZEFep9uVDi8l80zempk/view?usp=drive_link)
+
+
 **Author:** Adel Shaaban Abdelmohsen
